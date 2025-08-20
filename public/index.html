@@ -20,6 +20,7 @@
         <button id="saveName" class="btn">儲存暱稱</button>
       </div>
       <div class="row">
+        <button id="soloBtn" class="btn">單人遊戲</button>
         <button id="matchBtn" class="btn primary">公開配對</button>
         <input id="joinCode" class="txt" placeholder="輸入房間代碼（可觀戰）" maxlength="4" />
         <button id="joinBtn" class="btn">加入</button>
@@ -40,6 +41,7 @@
 
       <div class="grid2">
         <div>
+          <div class="hud">等級 <span id="level">1</span></div>
           <canvas id="canvas" width="600" height="600"></canvas>
           <div class="ctrls">
             <button class="ctrl" data-key="ArrowUp">▲</button>

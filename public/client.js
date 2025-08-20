@@ -11,6 +11,8 @@
   let food = {x:10,y:10};
   let alive = [];
   let players = {};
+  let obstacles = [];
+  let level = 1;
   let chatLog = [];
   let myId = null;
 
@@ -22,6 +24,7 @@
   const nameInput = $("#nameInput");
   const saveNameBtn = $("#saveName");
   const matchBtn = $("#matchBtn");
+  const soloBtn = $("#soloBtn");
   const joinCodeInput = $("#joinCode");
   const joinBtn = $("#joinBtn");
   const startBtn = $("#startBtn");
@@ -35,6 +38,7 @@
   const ctx = canvas.getContext("2d");
   const leaderboardList = $("#leaderboard");
   const lobbyRooms = $("#lobbyRooms");
+  const levelSpan = $("#level");
 
   // helpers
   function showRoomUI(r) {
@@ -52,7 +56,8 @@
     chatArea.innerHTML = chatLog.map(m=>`<div><b>${escapeHtml(m.name)}</b>: ${escapeHtml(m.text)}</div>`).join("");
     chatArea.scrollTop = chatArea.scrollHeight;
   }
-  function escapeHtml(s) { return (s||"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
+  function escapeHtml(s) { return (s||"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",
+">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
 
   function dirFromKey(code) {
     return {
@@ -116,6 +121,7 @@
     socket.emit("setName", myName);
   };
   matchBtn.onclick = () => socket.emit("matchmake", {});
+  if (soloBtn) soloBtn.onclick = () => socket.emit("startSolo");
   joinBtn.onclick = () => socket.emit("joinCode", { code: joinCodeInput.value, spectator:false });
   startBtn.onclick = () => socket.emit("start");
 
@@ -157,7 +163,9 @@
 
   socket.on("snapshot", (snap) => {
     grid = snap.grid;
+    level = snap.level || 1;
     food = snap.food;
+    obstacles = snap.obstacles || [];
     alive = snap.alive;
     players = snap.players;
     // server reconciliation
@@ -187,6 +195,7 @@
   function draw() {
     const W=canvas.width, H=canvas.height;
     const cw=W/grid, ch=H/grid;
+    if (levelSpan) levelSpan.textContent = String(level);
     // background
     ctx.fillStyle = "#0a0f1f"; ctx.fillRect(0,0,W,H);
     ctx.strokeStyle="#162750"; ctx.lineWidth=1;
@@ -194,6 +203,11 @@
       ctx.beginPath(); ctx.moveTo(i*cw,0); ctx.lineTo(i*cw,H); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(0,i*ch); ctx.lineTo(W,i*ch); ctx.stroke();
     }
+    // obstacles
+    ctx.fillStyle="#7a8499";
+    obstacles.forEach(o=>{
+      ctx.fillRect(o.x*cw+2, o.y*ch+2, cw-4, ch-4);
+    });
     // food
     ctx.fillStyle="#ffd166";
     ctx.fillRect(food.x*cw+2, food.y*ch+2, cw-4, ch-4);

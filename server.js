@@ -66,6 +66,11 @@ app.get('/api/leaderboard', async (req, res) => {
 /** ================= Game: constants & helpers ================= */
 const GRID = 30;
 const TICK_MS = 100;
+const MIN_TICK_MS = 60;
+const LEVEL_FOOD_TARGET = 4; // foods per level
+const SPEEDUP_MS = 5; // reduce tick ms per level
+const OBSTACLES_PER_LEVEL = 1;
+const MAX_OBSTACLES = 200;
 const MAX_PLAYERS_PER_ROOM = 4;
 const INPUT_RATE_LIMIT_MS = 30; // prevent turn-spam
 const ROOM_IDLE_CLEANUP_MS = 60 * 60 * 1000;
@@ -94,15 +99,26 @@ function initialSpawn(idx) {
   return { body:[{x:p.x,y:p.y},{x:p.x-p.dir.x,y:p.y-p.dir.y}], dir:p.dir };
 }
 
-function randomFood(snakes) {
+function randomFood(snakes, obstacles=[]) {
   while (true) {
     const c = { x: Math.floor(Math.random()*GRID), y: Math.floor(Math.random()*GRID) };
     let occ = false;
     for (const body of snakes.values()) {
       if (body.some(seg=>seg.x===c.x&&seg.y===c.y)) { occ=true; break; }
     }
+    if (!occ && obstacles.some(o=>o.x===c.x && o.y===c.y)) occ = true;
     if (!occ) return c;
   }
+}
+
+function isObstacleAt(r, cell) {
+  return r.obstacles.some(o => o.x === cell.x && o.y === cell.y);
+}
+
+function placeObstacle(r) {
+  if (r.obstacles.length >= MAX_OBSTACLES) return;
+  const c = randomFood(r.snakes, r.obstacles);
+  r.obstacles.push(c);
 }
 
 function clampDir(newDir, curDir) {
@@ -116,6 +132,7 @@ function newRoom(code) {
     code,
     createdAt: now(),
     hostId: null,
+    mode: 'versus', // 'versus' | 'solo'
     players: new Map(), // socketId -> { name, lastInputAt, seq, score, wins }
     spectators: new Set(), // socketIds
     snakes: new Map(), // socketId -> [{x,y}...]
@@ -123,6 +140,10 @@ function newRoom(code) {
     pendingInputs: new Map(), // socketId -> [ {seq, dir} ]
     alive: new Set(),
     food: null,
+    obstacles: [], // {x,y}[]
+    level: 1,
+    foods: 0,
+    tickMs: TICK_MS,
     playing: false,
     interval: null,
     chat: [], // last 50 messages
@@ -221,12 +242,16 @@ function pushChat(r, name, text) {
 /** ================= Game Loop ================= */
 function startRound(r) {
   if (r.playing) return;
-  if (r.players.size < 2) return;
+  if (r.players.size < 2 && r.mode !== 'solo') return;
   r.playing = true;
   r.alive = new Set(Array.from(r.players.keys()));
   r.snakes = new Map();
   r.dirs = new Map();
   r.pendingInputs = new Map();
+  r.level = 1;
+  r.foods = 0;
+  r.tickMs = TICK_MS;
+  r.obstacles = [];
   r.snapshotVersion = 0;
 
   let i=0;
@@ -236,10 +261,10 @@ function startRound(r) {
     r.dirs.set(sid, init.dir);
     r.pendingInputs.set(sid, []);
   }
-  r.food = randomFood(r.snakes);
+  r.food = randomFood(r.snakes, r.obstacles);
 
   if (r.interval) clearInterval(r.interval);
-  r.interval = setInterval(()=>tick(r), TICK_MS);
+  r.interval = setInterval(()=>tick(r), r.tickMs);
   io.to(r.code).emit("roundStarted");
   emitRoom(r);
 }
@@ -252,9 +277,17 @@ function finishRound(r, winnerId=null) {
   if (winnerId && r.players.get(winnerId)) {
     winnerName = r.players.get(winnerId).name;
     const p = r.players.get(winnerId);
-    p.wins = (p.wins||0)+1;
-    p.score = (p.score||0)+10;
-    addScore({ name: p.name, score: p.score, wins: p.wins, ts: new Date().toISOString() });
+    if (r.mode !== 'solo') {
+      p.wins = (p.wins||0)+1;
+      p.score = (p.score||0)+10;
+    }
+    addScore({ name: p.name, score: p.score||0, wins: p.wins||0, ts: new Date().toISOString() });
+  } else if (r.mode === 'solo') {
+    const onlyId = Array.from(r.players.keys())[0];
+    if (onlyId && r.players.get(onlyId)) {
+      const p = r.players.get(onlyId);
+      addScore({ name: p.name, score: p.score||0, wins: p.wins||0, ts: new Date().toISOString() });
+    }
   }
   io.to(r.code).emit("roundFinished", { winnerId, winnerName, players: roomSummary(r).players });
   emitRoom(r);
@@ -280,6 +313,7 @@ function tick(r) {
 
   const nextBodies = new Map();
   const deaths = [];
+  let eaterSid = null;
 
   for (const sid of r.alive) {
     const body = r.snakes.get(sid);
@@ -288,8 +322,11 @@ function tick(r) {
     const next = { x: head.x + dir.x, y: head.y + dir.y };
     // wall
     if (next.x < 0 || next.y < 0 || next.x >= GRID || next.y >= GRID) { deaths.push(sid); continue; }
+    // obstacle
+    if (isObstacleAt(r, next)) { deaths.push(sid); continue; }
     const newBody = [next, ...body];
     let ate = (next.x === r.food.x && next.y === r.food.y);
+    if (ate) eaterSid = sid;
     if (!ate) newBody.pop();
     nextBodies.set(sid, newBody);
   }
@@ -322,7 +359,24 @@ function tick(r) {
     const head = body[0];
     if (head.x===r.food.x && head.y===r.food.y) { eaten = true; break; }
   }
-  if (eaten) r.food = randomFood(r.snakes);
+  if (eaten) {
+    if (eaterSid && r.players.get(eaterSid)) {
+      const p = r.players.get(eaterSid);
+      p.score = (p.score||0) + 1;
+    }
+    r.foods = (r.foods||0) + 1;
+    if (r.foods >= LEVEL_FOOD_TARGET) {
+      r.level = (r.level||1) + 1;
+      r.foods = 0;
+      for (let i=0;i<OBSTACLES_PER_LEVEL;i++) placeObstacle(r);
+      const newMs = Math.max(MIN_TICK_MS, r.tickMs - SPEEDUP_MS);
+      if (newMs !== r.tickMs) {
+        r.tickMs = newMs;
+        if (r.interval) { clearInterval(r.interval); r.interval = setInterval(()=>tick(r), r.tickMs); }
+      }
+    }
+    r.food = randomFood(r.snakes, r.obstacles);
+  }
 
   // end?
   if (r.alive.size <= 1) {
@@ -334,7 +388,9 @@ function tick(r) {
   const snapshot = {
     v: r.snapshotVersion,
     grid: GRID,
+    level: r.level,
     food: r.food,
+    obstacles: r.obstacles,
     alive: Array.from(r.alive),
     snakes: Object.fromEntries(r.snakes.entries()),
     players: Object.fromEntries(Array.from(r.players.entries()).map(([id,p])=>[id, {name:p.name, score:p.score||0, wins:p.wins||0, ack:p.seq||0}])),
@@ -387,7 +443,17 @@ io.on("connection", (socket) => {
     const c = socket.data.code; if (!c) return;
     const r = LOBBY.rooms.get(c); if (!r) return;
     if (socket.id !== r.hostId) return socket.emit("errorMsg", "只有房主可以開始");
-    if (r.players.size < 2) return socket.emit("errorMsg", "至少需要 2 名玩家");
+    if (r.players.size < 2 && r.mode !== 'solo') return socket.emit("errorMsg", "至少需要 2 名玩家");
+    startRound(r);
+  });
+  socket.on("startSolo", () => {
+    if (socket.data.code) leaveRoom(socket);
+    const code = genCode();
+    const r = newRoom(code);
+    r.mode = 'solo';
+    LOBBY.rooms.set(code, r);
+    r.hostId = socket.id;
+    joinRoom(socket, code);
     startRound(r);
   });
 
