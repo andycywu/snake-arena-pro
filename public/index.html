@@ -1,0 +1,75 @@
+
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Snake Arena Pro</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Snake Arena Pro</h1>
+      <p class="sub">公開配對大廳・觀戰・聊天室・延遲補償・排行榜</p>
+    </header>
+
+    <section class="panel">
+      <div class="row">
+        <input id="nameInput" class="txt" placeholder="你的暱稱" maxlength="16" />
+        <button id="saveName" class="btn">儲存暱稱</button>
+      </div>
+      <div class="row">
+        <button id="matchBtn" class="btn primary">公開配對</button>
+        <input id="joinCode" class="txt" placeholder="輸入房間代碼（可觀戰）" maxlength="4" />
+        <button id="joinBtn" class="btn">加入</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3>大廳</h3>
+      <ul id="lobbyRooms" class="list"></ul>
+    </section>
+
+    <section id="roomBox" class="panel hidden">
+      <div class="row">
+        <div>房間代碼：<span id="roomCode" class="code"></span></div>
+        <button id="startBtn" class="btn primary">開始</button>
+      </div>
+      <ul id="players" class="list"></ul>
+
+      <div class="grid2">
+        <div>
+          <canvas id="canvas" width="600" height="600"></canvas>
+          <div class="ctrls">
+            <button class="ctrl" data-key="ArrowUp">▲</button>
+            <div>
+              <button class="ctrl" data-key="ArrowLeft">◀</button>
+              <button class="ctrl" data-key="ArrowDown">▼</button>
+              <button class="ctrl" data-key="ArrowRight">▶</button>
+            </div>
+          </div>
+        </div>
+        <div>
+          <h3>聊天室</h3>
+          <div id="chatArea" class="chat"></div>
+          <div class="row">
+            <input id="chatInput" class="txt" placeholder="輸入訊息..." maxlength="140" />
+            <button id="chatSend" class="btn">送出</button>
+          </div>
+
+          <h3>排行榜</h3>
+          <ol id="leaderboard" class="list"></ol>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <small>方向鍵/WASD 操作．手機有螢幕按鍵</small>
+    </footer>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="client.js"></script>
+</body>
+</html>
